@@ -1,26 +1,36 @@
-
 name: KENN Recording Test
 
 on:
   workflow_dispatch:
 
 jobs:
-  recording-test:
+  record:
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
-      - name: Install tools
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          python3 -m pip install --upgrade yt-dlp
+          sudo apt-get install -y ffmpeg python3
+          python3 -m pip install --break-system-packages yt-dlp
 
-      - name: Record Kenn Live for 60 seconds
+      - name: Prepare YouTube cookies
+        env:
+          YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
+        run: |
+          test -n "$YOUTUBE_COOKIES"
+          printf '%s' "$YOUTUBE_COOKIES" > "$RUNNER_TEMP/youtube-cookies.txt"
+          chmod 600 "$RUNNER_TEMP/youtube-cookies.txt"
+
+      - name: Record Kenn Live
         run: |
           mkdir -p recordings
-
           yt-dlp \
+            --cookies "$RUNNER_TEMP/youtube-cookies.txt" \
             --no-warnings \
             --no-part \
             --downloader ffmpeg \
@@ -33,19 +43,19 @@ jobs:
       - name: Check recording
         if: always()
         run: |
-          echo "Recording files:"
-          ls -lh recordings/ || true
+          find recordings -type f -maxdepth 1 -print
+          for f in recordings/*; do
+            [ -f "$f" ] && ffprobe -v error "$f"
+          done
 
-          find recordings -type f -size +0c \
-            -exec ffprobe -v error \
-            -show_entries format=duration,size \
-            -of default=noprint_wrappers=1 {} \; || true
-
-      - name: Upload test recording
+      - name: Upload recording
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: kenn-recording-test
           path: recordings/
-          if-no-files-found: warn
           retention-days: 1
+
+      - name: Remove cookies
+        if: always()
+        run: rm -f "$RUNNER_TEMP/youtube-cookies.txt"
