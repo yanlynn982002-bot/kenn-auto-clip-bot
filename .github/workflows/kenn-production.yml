@@ -19,14 +19,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract production package
+      - name: Install current production source
         run: |
           set -euo pipefail
-          test -f KENN_AUTO_CLIP_PRODUCTION.zip
-          unzip -oq KENN_AUTO_CLIP_PRODUCTION.zip -d .
-          test -f main.py
-          test -f requirements.txt
-          echo "Production package extracted."
+          test -f production-source/main.py
+          test -f production-source/recorder.py
+          test -f production-source/processor.py
+          cp production-source/*.py .
+          cp production-source/requirements.txt .
+          python -m py_compile main.py config.py recorder.py processor.py highlight.py telegram_delivery.py youtube_live.py
+          echo "Current production source installed and syntax checked."
 
       - name: Install FFmpeg
         run: |
