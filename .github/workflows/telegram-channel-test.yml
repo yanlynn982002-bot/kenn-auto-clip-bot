@@ -17,53 +17,7 @@ jobs:
 
       - name: Install Telethon
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install telethon
-
-      - name: Diagnose Telegram Session
-        env:
-          SESSION: ${{ secrets.TELEGRAM_SESSION }}
-        run: |
-          python - <<'PY'
-          import os
-          import base64
-
-          session = os.environ.get("SESSION", "").strip()
-
-          print("Session exists:", bool(session))
-          print("Session length:", len(session))
-          print("Version:", session[0] if session else "EMPTY")
-
-          if not session:
-              raise SystemExit("TELEGRAM_SESSION secret is empty")
-
-          try:
-              raw = base64.urlsafe_b64decode(
-                  session[1:] + "=" * (-len(session[1:]) % 4)
-              )
-
-              print("Decoded length:", len(raw))
-
-              if len(raw) < 2:
-                  raise SystemExit("Decoded session is too short")
-
-              dc_id = raw[0]
-              ip_len = raw[1]
-              expected = 1 + 1 + ip_len + 2 + 256
-
-              print("DC ID:", dc_id)
-              print("IP length:", ip_len)
-              print("Expected bytes:", expected)
-              print("Actual bytes:", len(raw))
-              print("Structure valid:", len(raw) == expected)
-
-              if len(raw) != expected:
-                  raise SystemExit("Invalid Telethon session structure")
-
-          except Exception as e:
-              print("Session diagnostic failed:", str(e))
-              raise SystemExit(1)
-          PY
+          python -m pip install telethon==1.46.0
 
       - name: Find KENN Channel
         env:
@@ -79,6 +33,8 @@ jobs:
 
           async def main():
               session = os.environ["SESSION"].strip()
+
+              print("Session length:", len(session))
 
               client = TelegramClient(
                   StringSession(session),
