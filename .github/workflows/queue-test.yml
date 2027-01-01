@@ -1,0 +1,83 @@
+
+name: KENN Batch Queue Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  queue-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Test Batch Queue
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from batch_queue import (
+              enqueue,
+              list_pending,
+              claim_batch,
+              fetch_batch,
+              release_batch,
+              acknowledge_batch
+          )
+
+          source = Path("queue-test.mp4")
+          downloaded = Path("queue-downloaded.mp4")
+
+          source.write_bytes(
+              b"KENN AUTO CLIP QUEUE TEST DATA"
+          )
+
+          file_id = enqueue(source)
+
+          try:
+              pending = list_pending()
+
+              assert any(
+                  item["id"] == file_id
+                  for item in pending
+              ), "Batch not found in pending queue"
+
+              print("PENDING QUEUE SUCCESS")
+
+              claim_batch(file_id)
+
+              fetch_batch(file_id, downloaded)
+
+              assert source.read_bytes() == downloaded.read_bytes()
+
+              print("DOWNLOAD AND VERIFY SUCCESS")
+
+              release_batch(file_id)
+
+              pending = list_pending()
+
+              assert any(
+                  item["id"] == file_id
+                  for item in pending
+              ), "Batch was not returned to pending"
+
+              print("QUEUE RECOVERY SUCCESS")
+
+          finally:
+              acknowledge_batch(file_id)
+
+          print("BATCH QUEUE TEST PASSED")
+          PY
