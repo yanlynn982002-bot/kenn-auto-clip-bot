@@ -1,0 +1,50 @@
+
+name: Production Package Check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract production ZIP
+        run: |
+          set -e
+          mkdir -p /tmp/kenn-package
+          unzip -q KENN_AUTO_CLIP_PRODUCTION.zip -d /tmp/kenn-package
+          echo "ZIP extracted successfully."
+
+      - name: Show package files
+        run: |
+          echo "=== PACKAGE FILES ==="
+          find /tmp/kenn-package -type f -print | sort
+
+      - name: Check Python syntax
+        run: |
+          set -e
+          python3 - <<'PY'
+          import pathlib
+          import py_compile
+
+          root = pathlib.Path("/tmp/kenn-package")
+          files = list(root.rglob("*.py"))
+
+          if not files:
+              raise SystemExit("ERROR: No Python files found.")
+
+          for file in files:
+              py_compile.compile(str(file), doraise=True)
+              print("OK:", file.relative_to(root))
+
+          if not list(root.rglob("processor.py")):
+              raise SystemExit("ERROR: processor.py is missing.")
+
+          if not list(root.rglob("requirements.txt")):
+              raise SystemExit("ERROR: requirements.txt is missing.")
+
+          print("PACKAGE CHECK PASSED")
+          PY
