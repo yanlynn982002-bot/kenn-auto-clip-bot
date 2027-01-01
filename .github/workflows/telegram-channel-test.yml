@@ -20,7 +20,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install telethon
 
-      - name: Check Telegram Session Format
+      - name: Diagnose Telegram Session
         env:
           SESSION: ${{ secrets.TELEGRAM_SESSION }}
         run: |
@@ -32,28 +32,40 @@ jobs:
 
           print("Session exists:", bool(session))
           print("Session length:", len(session))
-          print("Contains spaces:", " " in session)
-          print("Contains newlines:", "\n" in session)
+          print("Version:", session[0] if session else "EMPTY")
+
+          if not session:
+              raise SystemExit("TELEGRAM_SESSION secret is empty")
 
           try:
-              decoded = base64.urlsafe_b64decode(
-                  session + "=" * (-len(session) % 4)
+              raw = base64.urlsafe_b64decode(
+                  session[1:] + "=" * (-len(session[1:]) % 4)
               )
-              print("Decoded bytes:", len(decoded))
 
-              if len(decoded) >= 275:
-                  print("Format check: PASS")
-              else:
-                  print("Format check: FAIL")
-                  raise SystemExit("Session is incomplete or invalid")
+              print("Decoded length:", len(raw))
+
+              if len(raw) < 2:
+                  raise SystemExit("Decoded session is too short")
+
+              dc_id = raw[0]
+              ip_len = raw[1]
+              expected = 1 + 1 + ip_len + 2 + 256
+
+              print("DC ID:", dc_id)
+              print("IP length:", ip_len)
+              print("Expected bytes:", expected)
+              print("Actual bytes:", len(raw))
+              print("Structure valid:", len(raw) == expected)
+
+              if len(raw) != expected:
+                  raise SystemExit("Invalid Telethon session structure")
 
           except Exception as e:
-              print("Format check: FAIL")
-              raise SystemExit(str(e))
+              print("Session diagnostic failed:", str(e))
+              raise SystemExit(1)
           PY
 
       - name: Find KENN Channel
-        if: success()
         env:
           API_ID: ${{ secrets.TELEGRAM_API_ID }}
           API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
@@ -66,8 +78,10 @@ jobs:
           from telethon.sessions import StringSession
 
           async def main():
+              session = os.environ["SESSION"].strip()
+
               client = TelegramClient(
-                  StringSession(os.environ["SESSION"].strip()),
+                  StringSession(session),
                   int(os.environ["API_ID"]),
                   os.environ["API_HASH"]
               )
