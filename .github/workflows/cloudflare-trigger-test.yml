@@ -1,0 +1,14 @@
+
+name: Cloudflare Trigger Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm Cloudflare trigger
+        run: |
+          echo "SUCCESS: Cloudflare triggered GitHub Actions!"
+          date -u
