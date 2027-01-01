@@ -1,5 +1,5 @@
-
-name: KENN BOT - Gemini API Test
+```yaml
+name: Gemini API Connection Test
 
 on:
   workflow_dispatch:
@@ -7,59 +7,128 @@ on:
 jobs:
   gemini-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.8-flash
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
       - name: Test Gemini API
         run: |
           python3 - <<'PY'
           import os
           import json
+          import time
           import urllib.request
           import urllib.error
+          import socket
+          import ssl
 
-          key = os.environ["GEMINI_API_KEY"]
-          model = os.environ["GEMINI_MODEL"]
+          API_KEY = os.environ.get("GEMINI_API_KEY")
+          MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
 
-          url = (
-              f"https://generativelanguage.googleapis.com/"
-              f"v1beta/models/{model}:generateContent"
+          if not API_KEY:
+              print("ERROR: GEMINI_API_KEY secret is missing.")
+              raise SystemExit(1)
+
+          URL = (
+              f"https://generativelanguage.googleapis.com/v1beta/"
+              f"models/{MODEL}:generateContent"
           )
 
           payload = {
-              "contents": [{
-                  "parts": [{
-                      "text": "Reply with exactly: KENN BOT GEMINI OK"
-                  }]
-              }]
+              "contents": [
+                  {
+                      "parts": [
+                          {
+                              "text": "Reply with exactly: GEMINI CONNECTION SUCCESS"
+                          }
+                      ]
+                  }
+              ],
+              "generationConfig": {
+                  "temperature": 0,
+                  "maxOutputTokens": 50
+              }
           }
 
+          data = json.dumps(payload).encode("utf-8")
+
           request = urllib.request.Request(
-              url,
-              data=json.dumps(payload).encode(),
+              URL,
+              data=data,
               headers={
                   "Content-Type": "application/json",
-                  "x-goog-api-key": key
+                  "x-goog-api-key": API_KEY
               },
               method="POST"
           )
 
-          try:
-              with urllib.request.urlopen(request, timeout=60) as response:
-                  result = json.loads(response.read())
-                  text = result["candidates"][0]["content"]["parts"][0]["text"]
-                  print("GEMINI API CONNECTION SUCCESS")
-                  print("AI Response:", text)
+          for attempt in range(1, 4):
+              print(f"Attempt {attempt}/3: Connecting to Gemini API...")
 
-          except urllib.error.HTTPError as error:
-              print("GEMINI API ERROR:", error.code)
-              print(error.read().decode()[:2000])
-              raise
+              try:
+                  with urllib.request.urlopen(
+                      request,
+                      timeout=90
+                  ) as response:
 
-          except Exception as error:
-              print("CONNECTION ERROR:", str(error))
-              raise
+                      result = json.loads(
+                          response.read().decode("utf-8")
+                      )
+
+                      text = ""
+
+                      for candidate in result.get("candidates", []):
+                          for part in candidate.get(
+                              "content", {}
+                          ).get("parts", []):
+                              text += part.get("text", "")
+
+                      print("HTTP STATUS:", response.status)
+                      print("GEMINI RESPONSE:", text)
+                      print("SUCCESS: Gemini API connection works.")
+                      raise SystemExit(0)
+
+              except urllib.error.HTTPError as error:
+                  print("HTTP ERROR:", error.code)
+
+                  try:
+                      body = error.read().decode("utf-8")
+                      print("API ERROR RESPONSE:", body[:3000])
+                  except Exception:
+                      print("Could not read API error response.")
+
+                  if error.code in (408, 429, 500, 502, 503, 504):
+                      if attempt < 3:
+                          wait = attempt * 15
+                          print(f"Retrying in {wait} seconds...")
+                          time.sleep(wait)
+                          continue
+
+                  raise SystemExit(1)
+
+              except (
+                  TimeoutError,
+                  socket.timeout,
+                  urllib.error.URLError,
+                  ssl.SSLError
+              ) as error:
+
+                  print("CONNECTION ERROR:", str(error))
+
+                  if attempt < 3:
+                      wait = attempt * 15
+                      print(f"Retrying in {wait} seconds...")
+                      time.sleep(wait)
+                  else:
+                      print("FAILED: Network connection timed out.")
+                      raise SystemExit(1)
+
+          raise SystemExit(1)
           PY
+```
