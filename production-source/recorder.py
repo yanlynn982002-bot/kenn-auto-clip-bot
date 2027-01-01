@@ -38,7 +38,16 @@ def _get_stream_url(cookies: Path):
     if not chosen or not chosen.get("url"):
         raise RuntimeError("yt-dlp could not obtain a playable stream URL")
     bitrate = float(chosen.get("tbr") or info.get("tbr") or FALLBACK_BITRATE_KBPS)
-    return chosen["url"], bitrate, info.get("title", "Kenn Live")
+    headers = chosen.get("http_headers") or info.get("http_headers") or {}
+    # Preserve yt-dlp's authenticated request headers when FFmpeg fetches the
+    # signed HLS playlist and its media segments.
+    header_text = "".join(
+        f"{str(key)}: {str(value)}\\r\\n"
+        for key, value in headers.items()
+        if "\\r" not in str(key) and "\\n" not in str(key)
+        and "\\r" not in str(value) and "\\n" not in str(value)
+    )
+    return chosen["url"], bitrate, info.get("title", "Kenn Live"), header_text
 
 
 def _segment_seconds(bitrate_kbps: float) -> int:
@@ -78,13 +87,15 @@ def _watch_closed_segments(csv_path: Path, stop_event: threading.Event, callback
 
 def record_live(cookies: Path, enqueue_callback, stop_event: threading.Event):
     BATCH_DIR.mkdir(parents=True, exist_ok=True)
-    stream_url, bitrate, title = _get_stream_url(cookies)
+    stream_url, bitrate, title, request_headers = _get_stream_url(cookies)
     segment_seconds = _segment_seconds(bitrate)
     csv_path = BATCH_DIR / "segments.csv"
     output_pattern = str(BATCH_DIR / "batch_%04d.ts")
     ffmpeg = [
         "ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
-        "-rw_timeout", "15000000", "-i", stream_url,
+        "-rw_timeout", "15000000",
+        *(["-headers", request_headers] if request_headers else []),
+        "-i", stream_url,
         "-t", str(RECORD_SECONDS), "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
         "-f", "segment", "-segment_format", "mpegts",
         "-segment_time", str(segment_seconds), "-reset_timestamps", "1",
