@@ -1,0 +1,49 @@
+
+name: Telegram Channel Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install Telethon
+        run: pip install telethon
+
+      - name: Find KENN Channel
+        env:
+          API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          SESSION: ${{ secrets.TELEGRAM_SESSION }}
+        run: |
+          python - <<'PY'
+          import os
+          import asyncio
+          from telethon import TelegramClient
+          from telethon.sessions import StringSession
+
+          async def main():
+              client = TelegramClient(
+                  StringSession(os.environ["SESSION"]),
+                  int(os.environ["API_ID"]),
+                  os.environ["API_HASH"]
+              )
+
+              await client.connect()
+
+              if not await client.is_user_authorized():
+                  raise Exception("Telegram session is not authorized")
+
+              entity = await client.get_entity("@kenn_auto_clips")
+
+              print("CHANNEL FOUND!")
+              print("Title:", entity.title)
+              print("Channel ID:", entity.id)
+              print("Chat ID:", -1000000000000 - entity.id)
+
+              await client.disconnect()
+
+          asyncio.run(main())
+          PY
