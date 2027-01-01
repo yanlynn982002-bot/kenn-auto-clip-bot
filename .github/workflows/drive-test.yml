@@ -1,0 +1,60 @@
+
+name: Google Drive Storage Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  drive-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+
+      - name: Test Google Drive
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from drive_storage import (
+              upload_file,
+              download_file,
+              delete_file
+          )
+
+          source = Path("drive-test.txt")
+          downloaded = Path("drive-test-downloaded.txt")
+
+          source.write_text(
+              "KENN AUTO CLIP GOOGLE DRIVE TEST SUCCESS",
+              encoding="utf-8"
+          )
+
+          file_id = upload_file(source)
+
+          download_file(file_id, downloaded)
+
+          if source.read_bytes() != downloaded.read_bytes():
+              raise RuntimeError("Downloaded file does not match")
+
+          print("UPLOAD AND DOWNLOAD SUCCESS")
+
+          delete_file(file_id)
+
+          print("DELETE SUCCESS")
+          print("GOOGLE DRIVE TEST PASSED")
+          PY
