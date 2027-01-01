@@ -1,3 +1,4 @@
+
 name: KENN Recording Test
 
 on:
@@ -6,50 +7,106 @@ on:
 jobs:
   record:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Install dependencies
+      - name: Install FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg python3
-          python3 -m pip install --break-system-packages yt-dlp
+          sudo apt-get install -y ffmpeg
 
-      - name: Prepare YouTube cookies
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install experimental yt-dlp SABR
+        run: |
+          python3 -m pip install --user --upgrade \
+            "https://github.com/bashonly/yt-dlp/archive/refs/heads/sabr.zip"
+
+      - name: Check yt-dlp
+        run: |
+          "$HOME/.local/bin/yt-dlp" --version
+          ffmpeg -version | head -n 1
+          node --version
+
+      - name: Prepare cookies
         env:
           YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
         run: |
-          test -n "$YOUTUBE_COOKIES"
-          printf '%s' "$YOUTUBE_COOKIES" > "$RUNNER_TEMP/youtube-cookies.txt"
+          if [ -z "$YOUTUBE_COOKIES" ]; then
+            echo "ERROR: YOUTUBE_COOKIES secret is empty"
+            exit 1
+          fi
+
+          mkdir -p recordings
+          printf '%s' "$YOUTUBE_COOKIES" \
+            > "$RUNNER_TEMP/youtube-cookies.txt"
+
           chmod 600 "$RUNNER_TEMP/youtube-cookies.txt"
 
-      - name: Record Kenn Live
-        run: |
-          mkdir -p recordings
-          yt-dlp \
-            --cookies "$RUNNER_TEMP/youtube-cookies.txt" \
-            --no-warnings \
-            --no-part \
-            --downloader ffmpeg \
-            --downloader-args "ffmpeg_i:-t 60" \
-            -f "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best" \
-            --merge-output-format mp4 \
-            -o "recordings/kenn-test.%(ext)s" \
-            "https://www.youtube.com/@kennethhein5682/live"
+          if ! grep -qE '^# (Netscape HTTP Cookie File|HTTP Cookie File)' \
+            "$RUNNER_TEMP/youtube-cookies.txt"; then
+            echo "ERROR: Invalid Netscape cookie file header"
+            exit 1
+          fi
 
-      - name: Check recording
-        if: always()
+          echo "Cookie file format check passed."
+
+      - name: Record Kenn Live for 60 seconds
         run: |
-          find recordings -type f -maxdepth 1 -print
-          for f in recordings/*; do
-            [ -f "$f" ] && ffprobe -v error "$f"
+          set +e
+
+          timeout --signal=INT --kill-after=20s 60s \
+            "$HOME/.local/bin/yt-dlp" \
+              --cookies "$RUNNER_TEMP/youtube-cookies.txt" \
+              --extractor-args "youtube:player-client=default,-tv_downgraded,tv" \
+              --js-runtimes node \
+              --no-warnings \
+              --merge-output-format mp4 \
+              -f "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best" \
+              -o "recordings/kenn-test.%(ext)s" \
+              "https://www.youtube.com/@kennethhein5682/live"
+
+          STATUS=$?
+
+          if [ "$STATUS" -eq 124 ] || [ "$STATUS" -eq 130 ] || [ "$STATUS" -eq 0 ]; then
+            echo "Recording test command finished or reached 60-second limit."
+          else
+            echo "Recording failed with exit code: $STATUS"
+            exit "$STATUS"
+          fi
+
+      - name: Verify recording
+        run: |
+          echo "Checking recording files..."
+
+          find recordings -maxdepth 1 -type f -ls
+
+          FILE_COUNT=$(find recordings -maxdepth 1 -type f | wc -l)
+
+          if [ "$FILE_COUNT" -eq 0 ]; then
+            echo "ERROR: No recording file was created."
+            exit 1
+          fi
+
+          for FILE in recordings/*; do
+            [ -f "$FILE" ] || continue
+
+            echo "Checking: $FILE"
+
+            ffprobe -v error \
+              -show_entries format=duration \
+              -of default=noprint_wrappers=1:nokey=1 \
+              "$FILE"
           done
 
-      - name: Upload recording
-        if: always()
+      - name: Upload test recording
+        if: always() && hashFiles('recordings/*') != ''
         uses: actions/upload-artifact@v4
         with:
           name: kenn-recording-test
@@ -58,4 +115,6 @@ jobs:
 
       - name: Remove cookies
         if: always()
-        run: rm -f "$RUNNER_TEMP/youtube-cookies.txt"
+        run: |
+          rm -f "$RUNNER_TEMP/youtube-cookies.txt"
+          echo "Temporary cookies removed."
