@@ -1,0 +1,51 @@
+
+name: KENN Recording Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  recording-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install --upgrade yt-dlp
+
+      - name: Record Kenn Live for 60 seconds
+        run: |
+          mkdir -p recordings
+
+          yt-dlp \
+            --no-warnings \
+            --no-part \
+            --downloader ffmpeg \
+            --downloader-args "ffmpeg_i:-t 60" \
+            -f "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best" \
+            --merge-output-format mp4 \
+            -o "recordings/kenn-test.%(ext)s" \
+            "https://www.youtube.com/@kennethhein5682/live"
+
+      - name: Check recording
+        if: always()
+        run: |
+          echo "Recording files:"
+          ls -lh recordings/ || true
+
+          find recordings -type f -size +0c \
+            -exec ffprobe -v error \
+            -show_entries format=duration,size \
+            -of default=noprint_wrappers=1 {} \; || true
+
+      - name: Upload test recording
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kenn-recording-test
+          path: recordings/
+          if-no-files-found: warn
+          retention-days: 1
