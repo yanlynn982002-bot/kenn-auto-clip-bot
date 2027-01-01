@@ -1,4 +1,3 @@
-```yaml
 name: Gemini API Connection Test
 
 on:
@@ -7,7 +6,7 @@ on:
 jobs:
   gemini-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -29,27 +28,23 @@ jobs:
           import ssl
 
           API_KEY = os.environ.get("GEMINI_API_KEY")
-          MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+          MODEL = os.environ.get("GEMINI_MODEL")
 
           if not API_KEY:
               print("ERROR: GEMINI_API_KEY secret is missing.")
               raise SystemExit(1)
 
           URL = (
-              f"https://generativelanguage.googleapis.com/v1beta/"
+              "https://generativelanguage.googleapis.com/v1beta/"
               f"models/{MODEL}:generateContent"
           )
 
           payload = {
-              "contents": [
-                  {
-                      "parts": [
-                          {
-                              "text": "Reply with exactly: GEMINI CONNECTION SUCCESS"
-                          }
-                      ]
-                  }
-              ],
+              "contents": [{
+                  "parts": [{
+                      "text": "Reply exactly: GEMINI CONNECTION SUCCESS"
+                  }]
+              }],
               "generationConfig": {
                   "temperature": 0,
                   "maxOutputTokens": 50
@@ -58,56 +53,55 @@ jobs:
 
           data = json.dumps(payload).encode("utf-8")
 
-          request = urllib.request.Request(
-              URL,
-              data=data,
-              headers={
-                  "Content-Type": "application/json",
-                  "x-goog-api-key": API_KEY
-              },
-              method="POST"
-          )
-
           for attempt in range(1, 4):
-              print(f"Attempt {attempt}/3: Connecting to Gemini API...")
+              print(f"\nAttempt {attempt}/3")
+
+              request = urllib.request.Request(
+                  URL,
+                  data=data,
+                  headers={
+                      "Content-Type": "application/json",
+                      "x-goog-api-key": API_KEY
+                  },
+                  method="POST"
+              )
 
               try:
                   with urllib.request.urlopen(
-                      request,
-                      timeout=90
+                      request, timeout=90
                   ) as response:
 
                       result = json.loads(
                           response.read().decode("utf-8")
                       )
 
-                      text = ""
+                      answer = ""
 
                       for candidate in result.get("candidates", []):
                           for part in candidate.get(
                               "content", {}
                           ).get("parts", []):
-                              text += part.get("text", "")
+                              answer += part.get("text", "")
 
                       print("HTTP STATUS:", response.status)
-                      print("GEMINI RESPONSE:", text)
-                      print("SUCCESS: Gemini API connection works.")
+                      print("GEMINI RESPONSE:", answer)
+                      print("SUCCESS: Gemini API is working.")
                       raise SystemExit(0)
 
               except urllib.error.HTTPError as error:
                   print("HTTP ERROR:", error.code)
 
                   try:
-                      body = error.read().decode("utf-8")
-                      print("API ERROR RESPONSE:", body[:3000])
+                      print(
+                          "DETAILS:",
+                          error.read().decode("utf-8")[:3000]
+                      )
                   except Exception:
-                      print("Could not read API error response.")
+                      pass
 
                   if error.code in (408, 429, 500, 502, 503, 504):
                       if attempt < 3:
-                          wait = attempt * 15
-                          print(f"Retrying in {wait} seconds...")
-                          time.sleep(wait)
+                          time.sleep(attempt * 15)
                           continue
 
                   raise SystemExit(1)
@@ -122,13 +116,11 @@ jobs:
                   print("CONNECTION ERROR:", str(error))
 
                   if attempt < 3:
-                      wait = attempt * 15
-                      print(f"Retrying in {wait} seconds...")
-                      time.sleep(wait)
+                      print("Retrying...")
+                      time.sleep(attempt * 15)
                   else:
-                      print("FAILED: Network connection timed out.")
+                      print("FAILED: Connection timed out.")
                       raise SystemExit(1)
 
           raise SystemExit(1)
           PY
-```
