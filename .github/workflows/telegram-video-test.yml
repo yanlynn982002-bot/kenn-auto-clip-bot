@@ -1,0 +1,85 @@
+
+name: Telegram Video Upload Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install telethon==1.46.0
+
+      - name: Create test video
+        run: |
+          mkdir -p output
+
+          ffmpeg -y \
+            -f lavfi \
+            -i "testsrc2=size=1280x720:rate=30" \
+            -f lavfi \
+            -i "sine=frequency=440:sample_rate=44100" \
+            -t 5 \
+            -c:v libx264 \
+            -pix_fmt yuv420p \
+            -c:a aac \
+            -shortest \
+            output/kenn-test.mp4
+
+          ffprobe -v error output/kenn-test.mp4
+
+      - name: Upload video to Telegram Channel
+        env:
+          API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          SESSION: ${{ secrets.TELEGRAM_SESSION }}
+        run: |
+          python - <<'PY'
+          import os
+          import asyncio
+          from telethon import TelegramClient
+          from telethon.sessions import StringSession
+
+          async def main():
+              client = TelegramClient(
+                  StringSession(os.environ["SESSION"].strip()),
+                  int(os.environ["API_ID"]),
+                  os.environ["API_HASH"]
+              )
+
+              try:
+                  await client.connect()
+
+                  if not await client.is_user_authorized():
+                      raise Exception("Telegram login failed")
+
+                  channel = await client.get_entity(
+                      "@kenn_auto_clips"
+                  )
+
+                  result = await client.send_file(
+                      channel,
+                      "output/kenn-test.mp4",
+                      caption="KENN AUTO CLIPS - VIDEO UPLOAD TEST"
+                  )
+
+                  print("VIDEO UPLOAD SUCCESS!")
+                  print("Channel:", channel.title)
+                  print("Message ID:", result.id)
+
+              finally:
+                  await client.disconnect()
+
+          asyncio.run(main())
+          PY
