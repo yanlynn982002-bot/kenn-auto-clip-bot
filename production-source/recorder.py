@@ -42,10 +42,10 @@ def _get_stream_url(cookies: Path):
     # Preserve yt-dlp's authenticated request headers when FFmpeg fetches the
     # signed HLS playlist and its media segments.
     header_text = "".join(
-        f"{str(key)}: {str(value)}\\r\\n"
+        f"{str(key)}: {str(value)}\r\n"
         for key, value in headers.items()
-        if "\\r" not in str(key) and "\\n" not in str(key)
-        and "\\r" not in str(value) and "\\n" not in str(value)
+        if "\r" not in str(key) and "\n" not in str(key)
+        and "\r" not in str(value) and "\n" not in str(value)
     )
     return chosen["url"], bitrate, info.get("title", "Kenn Live"), header_text
 
