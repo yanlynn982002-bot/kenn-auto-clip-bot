@@ -3,7 +3,7 @@
 // Required KV binding: KENN_LIVE_STATE
 const OWNER = "yanlynn982002-bot";
 const REPO = "kenn-auto-clip-bot";
-const WORKFLOW = "production.yml";
+const WORKFLOW = "kenn-production.yml";
 const BRANCH = "main";
 const CHANNEL_ID = "UCww7AvmFMDVL1sDM4dcsHbQ";
 
