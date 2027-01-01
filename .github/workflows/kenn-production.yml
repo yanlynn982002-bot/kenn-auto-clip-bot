@@ -27,8 +27,7 @@ jobs:
           test -f production-source/processor.py
           cp production-source/*.py .
           cp production-source/requirements.txt .
-          python -m py_compile main.py config.py recorder.py processor.py highlight.py telegram_delivery.py youtube_live.py
-          echo "Current production source installed and syntax checked."
+          echo "Current production source copied."
 
       - name: Install FFmpeg
         run: |
@@ -39,6 +38,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Check Python syntax
+        run: python -m py_compile main.py config.py recorder.py processor.py highlight.py telegram_delivery.py youtube_live.py
 
       - name: Install dependencies and tested yt-dlp SABR build
         run: |
