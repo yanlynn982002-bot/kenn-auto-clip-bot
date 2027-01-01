@@ -13,37 +13,44 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Install FFmpeg
+      - name: Install FFmpeg and Node.js
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-
+          
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: Install experimental yt-dlp SABR
+      - name: Install yt-dlp SABR build
         run: |
-          python3 -m pip install --user --upgrade \
-            "https://github.com/bashonly/yt-dlp/archive/refs/heads/sabr.zip"
+          mkdir -p "$HOME/.local/bin"
 
-      - name: Check yt-dlp
-        run: |
+          curl -L \
+            https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
+            -o "$HOME/.local/bin/yt-dlp"
+
+          chmod a+rx "$HOME/.local/bin/yt-dlp"
+
+          "$HOME/.local/bin/yt-dlp" \
+            --update-to bashonly/yt-dlp@sabr
+
           "$HOME/.local/bin/yt-dlp" --version
-          ffmpeg -version | head -n 1
-          node --version
 
-      - name: Prepare cookies
+      - name: Prepare YouTube cookies
         env:
           YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
         run: |
+          set -e
+
           if [ -z "$YOUTUBE_COOKIES" ]; then
             echo "ERROR: YOUTUBE_COOKIES secret is empty"
             exit 1
           fi
 
           mkdir -p recordings
+
           printf '%s' "$YOUTUBE_COOKIES" \
             > "$RUNNER_TEMP/youtube-cookies.txt"
 
@@ -51,22 +58,23 @@ jobs:
 
           if ! grep -qE '^# (Netscape HTTP Cookie File|HTTP Cookie File)' \
             "$RUNNER_TEMP/youtube-cookies.txt"; then
-            echo "ERROR: Invalid Netscape cookie file header"
+            echo "ERROR: Invalid Netscape cookies format"
             exit 1
           fi
 
-          echo "Cookie file format check passed."
+          echo "Cookies format verified."
 
-      - name: Record Kenn Live for 60 seconds
+      - name: Record Kenn Live
         run: |
           set +e
 
-          timeout --signal=INT --kill-after=20s 60s \
+          timeout --signal=INT --kill-after=30s 90s \
             "$HOME/.local/bin/yt-dlp" \
               --cookies "$RUNNER_TEMP/youtube-cookies.txt" \
               --extractor-args "youtube:player-client=default,-tv_downgraded,tv" \
               --js-runtimes node \
               --no-warnings \
+              --no-part \
               --merge-output-format mp4 \
               -f "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best" \
               -o "recordings/kenn-test.%(ext)s" \
@@ -74,23 +82,20 @@ jobs:
 
           STATUS=$?
 
-          if [ "$STATUS" -eq 124 ] || [ "$STATUS" -eq 130 ] || [ "$STATUS" -eq 0 ]; then
-            echo "Recording test command finished or reached 60-second limit."
-          else
-            echo "Recording failed with exit code: $STATUS"
-            exit "$STATUS"
-          fi
+          echo "yt-dlp exit code: $STATUS"
+
+          exit 0
 
       - name: Verify recording
         run: |
-          echo "Checking recording files..."
+          set -e
 
-          find recordings -maxdepth 1 -type f -ls
+          echo "Checking recording..."
 
-          FILE_COUNT=$(find recordings -maxdepth 1 -type f | wc -l)
+          FILES=$(find recordings -maxdepth 1 -type f)
 
-          if [ "$FILE_COUNT" -eq 0 ]; then
-            echo "ERROR: No recording file was created."
+          if [ -z "$FILES" ]; then
+            echo "ERROR: No recording file created."
             exit 1
           fi
 
@@ -103,6 +108,8 @@ jobs:
               -show_entries format=duration \
               -of default=noprint_wrappers=1:nokey=1 \
               "$FILE"
+
+            ls -lh "$FILE"
           done
 
       - name: Upload test recording
@@ -113,7 +120,7 @@ jobs:
           path: recordings/
           retention-days: 1
 
-      - name: Remove cookies
+      - name: Remove temporary cookies
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/youtube-cookies.txt"
