@@ -1,0 +1,65 @@
+
+name: KENN BOT - Gemini API Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  gemini-test:
+    runs-on: ubuntu-latest
+
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: gemini-3.8-flash
+
+    steps:
+      - name: Test Gemini API
+        run: |
+          python3 - <<'PY'
+          import os
+          import json
+          import urllib.request
+          import urllib.error
+
+          key = os.environ["GEMINI_API_KEY"]
+          model = os.environ["GEMINI_MODEL"]
+
+          url = (
+              f"https://generativelanguage.googleapis.com/"
+              f"v1beta/models/{model}:generateContent"
+          )
+
+          payload = {
+              "contents": [{
+                  "parts": [{
+                      "text": "Reply with exactly: KENN BOT GEMINI OK"
+                  }]
+              }]
+          }
+
+          request = urllib.request.Request(
+              url,
+              data=json.dumps(payload).encode(),
+              headers={
+                  "Content-Type": "application/json",
+                  "x-goog-api-key": key
+              },
+              method="POST"
+          )
+
+          try:
+              with urllib.request.urlopen(request, timeout=60) as response:
+                  result = json.loads(response.read())
+                  text = result["candidates"][0]["content"]["parts"][0]["text"]
+                  print("GEMINI API CONNECTION SUCCESS")
+                  print("AI Response:", text)
+
+          except urllib.error.HTTPError as error:
+              print("GEMINI API ERROR:", error.code)
+              print(error.read().decode()[:2000])
+              raise
+
+          except Exception as error:
+              print("CONNECTION ERROR:", str(error))
+              raise
+          PY
