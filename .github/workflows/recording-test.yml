@@ -5,19 +5,19 @@ on:
   workflow_dispatch:
 
 jobs:
-  check:
+  record:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Install dependencies
+      - name: Install FFmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-          
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -27,42 +27,36 @@ jobs:
         run: |
           mkdir -p "$HOME/.local/bin"
 
-          curl -L \
+          curl -fL \
             https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
             -o "$HOME/.local/bin/yt-dlp"
 
-          chmod a+rx "$HOME/.local/bin/yt-dlp"
+          chmod +x "$HOME/.local/bin/yt-dlp"
 
           "$HOME/.local/bin/yt-dlp" \
             --update-to bashonly/yt-dlp@sabr
 
           "$HOME/.local/bin/yt-dlp" --version
 
-      - name: Prepare YouTube cookies
+      - name: Prepare cookies
         env:
           YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
         run: |
           set -e
 
-          if [ -z "$YOUTUBE_COOKIES" ]; then
-            echo "ERROR: YOUTUBE_COOKIES secret is empty"
-            exit 1
-          fi
+          test -n "$YOUTUBE_COOKIES"
 
           printf '%s' "$YOUTUBE_COOKIES" \
             > "$RUNNER_TEMP/youtube-cookies.txt"
 
           chmod 600 "$RUNNER_TEMP/youtube-cookies.txt"
 
-          if ! grep -qE '^# (Netscape HTTP Cookie File|HTTP Cookie File)' \
-            "$RUNNER_TEMP/youtube-cookies.txt"; then
-            echo "ERROR: Invalid Netscape cookies format"
-            exit 1
-          fi
+          grep -qE '^# (Netscape HTTP Cookie File|HTTP Cookie File)' \
+            "$RUNNER_TEMP/youtube-cookies.txt"
 
-          echo "Cookie format verified."
+          echo "Cookies verified."
 
-      - name: Check YouTube Live formats
+      - name: Record Kenn Live for 60 seconds
         run: |
           set -e
 
@@ -72,13 +66,53 @@ jobs:
             --cookies "$RUNNER_TEMP/youtube-cookies.txt" \
             --js-runtimes node \
             --extractor-args "youtube:formats=duplicate,missing_pot;player-client=web,default" \
-            --list-formats \
+            --no-warnings \
+            --no-part \
+            --force-overwrites \
+            --downloader ffmpeg \
+            --downloader-args "ffmpeg_i:-t 60" \
+            --merge-output-format mp4 \
+            -f "best[height<=1080][protocol=m3u8]/best[height<=1080]/best" \
+            -o "recordings/kenn-test.%(ext)s" \
             "https://www.youtube.com/@kennethhein5682/live"
 
-          echo "FORMAT CHECK COMPLETED"
+      - name: Verify MP4 recording
+        run: |
+          set -e
+
+          echo "Checking completed MP4..."
+
+          FILE=$(find recordings -maxdepth 1 -type f -name '*.mp4' | head -n 1)
+
+          if [ -z "$FILE" ]; then
+            echo "ERROR: No completed MP4 found."
+            find recordings -maxdepth 1 -type f -ls
+            exit 1
+          fi
+
+          ffprobe -v error \
+            -show_entries format=duration:stream=codec_type,width,height \
+            -of json "$FILE"
+
+          SIZE=$(stat -c%s "$FILE")
+
+          if [ "$SIZE" -lt 100000 ]; then
+            echo "ERROR: Recording file is too small."
+            exit 1
+          fi
+
+          echo "RECORDING SUCCESSFUL"
+          ls -lh "$FILE"
+
+      - name: Upload test video
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kenn-60-second-test
+          path: recordings/*.mp4
+          retention-days: 1
 
       - name: Remove temporary cookies
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/youtube-cookies.txt"
-          echo "Temporary cookies removed."
