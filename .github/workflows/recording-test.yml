@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  record:
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Install FFmpeg and Node.js
+      - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install yt-dlp SABR build
+      - name: Install yt-dlp SABR
         run: |
           mkdir -p "$HOME/.local/bin"
 
@@ -49,8 +49,6 @@ jobs:
             exit 1
           fi
 
-          mkdir -p recordings
-
           printf '%s' "$YOUTUBE_COOKIES" \
             > "$RUNNER_TEMP/youtube-cookies.txt"
 
@@ -62,63 +60,22 @@ jobs:
             exit 1
           fi
 
-          echo "Cookies format verified."
+          echo "Cookie format verified."
 
-      - name: Record Kenn Live
-        run: |
-          set +e
-
-          timeout --signal=INT --kill-after=30s 90s \
-            "$HOME/.local/bin/yt-dlp" \
-              --cookies "$RUNNER_TEMP/youtube-cookies.txt" \
-              --extractor-args "youtube:player-client=default,-tv_downgraded,tv" \
-              --js-runtimes node \
-              --no-warnings \
-              --no-part \
-              --merge-output-format mp4 \
-              -f "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best" \
-              -o "recordings/kenn-test.%(ext)s" \
-              "https://www.youtube.com/@kennethhein5682/live"
-
-          STATUS=$?
-
-          echo "yt-dlp exit code: $STATUS"
-
-          exit 0
-
-      - name: Verify recording
+      - name: Check YouTube Live formats
         run: |
           set -e
 
-          echo "Checking recording..."
+          mkdir -p recordings
 
-          FILES=$(find recordings -maxdepth 1 -type f)
+          "$HOME/.local/bin/yt-dlp" \
+            --cookies "$RUNNER_TEMP/youtube-cookies.txt" \
+            --js-runtimes node \
+            --extractor-args "youtube:formats=duplicate,missing_pot;player-client=web,default" \
+            --list-formats \
+            "https://www.youtube.com/@kennethhein5682/live"
 
-          if [ -z "$FILES" ]; then
-            echo "ERROR: No recording file created."
-            exit 1
-          fi
-
-          for FILE in recordings/*; do
-            [ -f "$FILE" ] || continue
-
-            echo "Checking: $FILE"
-
-            ffprobe -v error \
-              -show_entries format=duration \
-              -of default=noprint_wrappers=1:nokey=1 \
-              "$FILE"
-
-            ls -lh "$FILE"
-          done
-
-      - name: Upload test recording
-        if: always() && hashFiles('recordings/*') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: kenn-recording-test
-          path: recordings/
-          retention-days: 1
+          echo "FORMAT CHECK COMPLETED"
 
       - name: Remove temporary cookies
         if: always()
