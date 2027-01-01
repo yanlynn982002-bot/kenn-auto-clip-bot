@@ -1,0 +1,26 @@
+name: KENN BOT - Runner Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check Python
+        run: python3 --version
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Check FFmpeg
+        run: ffmpeg -version
+
+      - name: Success
+        run: echo "KENN AUTO CLIP BOT RUNNER TEST PASSED"
